@@ -1,0 +1,71 @@
+server:
+  listen: ":8080"
+  read_header_timeout: 5s
+  shutdown_timeout: 15s
+  max_body_bytes: 10485760
+
+redis:
+  address: "${REDIS_ADDRESS}"
+  password: "${REDIS_PASSWORD}"
+  db: 0
+
+postgres:
+  dsn: "${DATABASE_URL}"
+
+admin_token: "${NESTGATE_ADMIN_TOKEN}"
+
+security:
+  api_keys:
+    - "${NESTGATE_API_KEY}"
+  jwt_secret: "${JWT_SECRET}"
+  allowed_ips: []
+  denied_ips: []
+  cors_allowed_origins:
+    - "http://localhost:3000"
+  require_json: false
+  allowed_content_types: []
+
+rate_limit:
+  enabled: true
+  requests: 120
+  window: 1m
+
+cache:
+  enabled: true
+  ttl: 30s
+  max_bytes: 1048576
+
+observability:
+  metrics_path: "/metrics"
+  otlp_endpoint: "${OTLP_ENDPOINT}"
+  service_name: "nestgate"
+
+routes:
+  - id: "v1-all"
+    version: "v1"
+    path: "/*"
+    backends:
+      - url: "http://backend-a:8081"
+      - url: "http://backend-b:8081"
+    strategy: "round_robin"
+    timeout: 10s
+    retry:
+      max_attempts: 2
+      backoff: 50ms
+    health_check:
+      path: "/healthz"
+      interval: 5s
+      timeout: 2s
+      unhealthy_threshold: 2
+    circuit_breaker:
+      failure_threshold: 3
+      open_duration: 10s
+
+  - id: "v1-grpc-health"
+    version: "v1"
+    path: "/grpc.health.v1.Health/*"
+    backends:
+      - url: "http://grpc-backend:50051"
+    protocol: "grpc"
+    strategy: "round_robin"
+    timeout: 10s

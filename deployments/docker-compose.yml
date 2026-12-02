@@ -1,0 +1,157 @@
+services:
+  gateway:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    environment:
+      NESTGATE_CONFIG: /etc/nestgate/gateway.yaml
+      REDIS_ADDRESS: redis:6379
+      REDIS_PASSWORD: ""
+      DATABASE_URL: postgres://gogate:gogate-local-password@postgres:5432/gogate?sslmode=disable
+      NESTGATE_API_KEY: ${NESTGATE_API_KEY:-local-demo-api-key}
+      JWT_SECRET: ${JWT_SECRET:-local-demo-secret-change-before-deploy}
+      NESTGATE_ADMIN_TOKEN: ${NESTGATE_ADMIN_TOKEN:-local-demo-admin-token}
+      OTLP_ENDPOINT: http://jaeger:4318/v1/traces
+    volumes:
+      - ../configs/gateway.yaml:/etc/nestgate/gateway.yaml:ro
+    ports:
+      - "8080:8080"
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      backend-a:
+        condition: service_started
+      backend-b:
+        condition: service_started
+      grpc-backend:
+        condition: service_started
+      jaeger:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  gateway-2:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    environment:
+      NESTGATE_CONFIG: /etc/nestgate/gateway.yaml
+      REDIS_ADDRESS: redis:6379
+      REDIS_PASSWORD: ""
+      DATABASE_URL: postgres://gogate:gogate-local-password@postgres:5432/gogate?sslmode=disable
+      NESTGATE_API_KEY: ${NESTGATE_API_KEY:-local-demo-api-key}
+      JWT_SECRET: ${JWT_SECRET:-local-demo-secret-change-before-deploy}
+      NESTGATE_ADMIN_TOKEN: ${NESTGATE_ADMIN_TOKEN:-local-demo-admin-token}
+      OTLP_ENDPOINT: http://jaeger:4318/v1/traces
+    volumes:
+      - ../configs/gateway.yaml:/etc/nestgate/gateway.yaml:ro
+    ports:
+      - "8081:8080"
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      backend-a:
+        condition: service_started
+      backend-b:
+        condition: service_started
+      grpc-backend:
+        condition: service_started
+      jaeger:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  backend-a:
+    build:
+      context: ../../GoGate
+      dockerfile: Dockerfile
+      args:
+        APP: ./cmd/demo-backend
+    environment:
+      BACKEND_NAME: backend-a
+      BACKEND_LISTEN: ":8081"
+    restart: unless-stopped
+
+  backend-b:
+    build:
+      context: ../../GoGate
+      dockerfile: Dockerfile
+      args:
+        APP: ./cmd/demo-backend
+    environment:
+      BACKEND_NAME: backend-b
+      BACKEND_LISTEN: ":8081"
+    restart: unless-stopped
+
+  grpc-backend:
+    build:
+      context: ../../GoGate
+      dockerfile: Dockerfile
+      args:
+        APP: ./cmd/grpc-backend
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: gogate
+      POSTGRES_USER: gogate
+      POSTGRES_PASSWORD: gogate-local-password
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gogate -d gogate"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      gateway:
+        condition: service_healthy
+    restart: unless-stopped
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.67.0
+    ports:
+      - "16686:16686"
+    restart: unless-stopped
+
+volumes:
+  redis-data:
+  postgres-data:
+  prometheus-data:
